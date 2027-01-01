@@ -1,0 +1,20 @@
+# Prometheus decides THAT something is wrong. Alertmanager decides who hears
+# about it, how alerts are bundled and which ones are muted.
+route:
+  receiver: pager
+  group_by: [alertname, service]
+  group_wait: 10s      # wait a moment so related alerts arrive in one message
+  group_interval: 30s  # minimum gap between updates about the same group
+  repeat_interval: 1h  # remind again if it is still firing
+
+receivers:
+  - name: pager
+    webhook_configs:
+      - url: http://pager:9000/alerts
+        send_resolved: true # also say when the problem is over
+
+# If the whole target is down, a failing probe of the same service is only noise.
+inhibit_rules:
+  - source_matchers: ['alertname="TargetDown"']
+    target_matchers: ['alertname="ProbeFailing"']
+    equal: [service]

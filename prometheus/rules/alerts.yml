@@ -1,0 +1,76 @@
+# Every alert has a severity, a plain-language summary and a runbook.
+# `for:` means the problem must last that long before anyone is notified,
+# which avoids pages for one-off blips. The values are short so the drills are quick.
+groups:
+  - name: availability
+    rules:
+      - alert: TargetDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} is not answering scrapes"
+          description: "Prometheus could not scrape {{ $labels.instance }} for 1 minute."
+          runbook_url: https://github.com/denis-t-s/monitoring-lab/blob/main/runbooks/TargetDown.md
+
+      - alert: ProbeFailing
+        expr: probe_success == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Health check of {{ $labels.instance }} is failing"
+          description: "The blackbox probe has not succeeded for 1 minute."
+          runbook_url: https://github.com/denis-t-s/monitoring-lab/blob/main/runbooks/ProbeFailing.md
+
+  - name: api
+    rules:
+      - alert: HighErrorRate
+        expr: api:http_errors:ratio_rate1m > 0.05
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "More than 5% of requests to {{ $labels.service }} are failing"
+          description: "Error ratio is {{ $value | humanizePercentage }}."
+          runbook_url: https://github.com/denis-t-s/monitoring-lab/blob/main/runbooks/HighErrorRate.md
+
+      - alert: HighLatency
+        expr: api:http_request_duration_seconds:p95_1m > 0.5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "95th percentile latency of {{ $labels.service }} is above 500 ms"
+          description: "p95 is {{ $value | humanizeDuration }}."
+          runbook_url: https://github.com/denis-t-s/monitoring-lab/blob/main/runbooks/HighLatency.md
+
+  - name: host
+    rules:
+      # Read-only filesystems are left out: they cannot fill up, and an image that is
+      # permanently 93 % full would otherwise alert forever.
+      - alert: HostDiskAlmostFull
+        expr: |
+          (
+            node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|iso9660"}
+              / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|iso9660"} < 0.10
+          )
+          and on (instance, device, mountpoint) node_filesystem_readonly == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Less than 10% disk space left on {{ $labels.mountpoint }}"
+          description: "Only {{ $value | humanizePercentage }} is free."
+          runbook_url: https://github.com/denis-t-s/monitoring-lab/blob/main/runbooks/HostDiskAlmostFull.md
+
+      - alert: HostLowMemory
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Less than 10% of memory is available"
+          description: "Only {{ $value | humanizePercentage }} is available."
+          runbook_url: https://github.com/denis-t-s/monitoring-lab/blob/main/runbooks/HostLowMemory.md

@@ -1,0 +1,69 @@
+# The whole lab: `docker compose up -d --build`
+# Containers reach each other by service name (api, prometheus, ...) on Compose's network.
+# Web ports are bound to 127.0.0.1 only, so nothing is exposed to your network.
+name: monitoring-lab
+
+services:
+  api:
+    build: ./app
+    image: monitoring-lab-app
+    ports: ["127.0.0.1:8000:8000"]
+
+  loadgen:
+    image: monitoring-lab-app
+    pull_policy: never # built by the api service above
+    command: ["python", "loadgen.py"]
+    depends_on: [api]
+
+  pager:
+    image: monitoring-lab-app
+    pull_policy: never # built by the api service above
+    command: ["python", "pager.py"]
+    ports: ["127.0.0.1:9000:9000"]
+    depends_on: [api]
+
+  prometheus:
+    image: prom/prometheus:v3.13.7
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=2d
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./alertmanager:/etc/alertmanager:ro
+    ports: ["127.0.0.1:9093:9093"]
+
+  blackbox:
+    image: prom/blackbox-exporter:v0.30.0
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes:
+      - ./blackbox:/etc/blackbox:ro
+
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    command: ["--path.rootfs=/host"]
+    volumes:
+      - /:/host:ro # read-only view of the host, so disk and memory can be measured
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "true" # view without logging in (local lab only)
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [prometheus]
+
+volumes:
+  prometheus-data:

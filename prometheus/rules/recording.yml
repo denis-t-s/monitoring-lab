@@ -1,0 +1,23 @@
+# Recording rules: compute the important numbers once and give them a name.
+# Alerts and the dashboard then use the same definition.
+groups:
+  - name: api-sli
+    rules:
+      # Requests per second
+      - record: api:http_requests:rate1m
+        expr: sum by (service) (rate(app_http_requests_total{route="/"}[1m]))
+
+      # Share of requests that failed (0.05 = 5 %)
+      - record: api:http_errors:ratio_rate1m
+        expr: |
+          sum by (service) (rate(app_http_requests_total{route="/", status=~"5.."}[1m]))
+          /
+          sum by (service) (rate(app_http_requests_total{route="/"}[1m]))
+
+      # 95th percentile latency: 95 % of requests were faster than this
+      - record: api:http_request_duration_seconds:p95_1m
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le, service) (rate(app_http_request_duration_seconds_bucket{route="/"}[1m]))
+          )

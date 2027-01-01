@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Lint and unit tests
+        run: |
+          pip install -r requirements-dev.txt
+          ruff check .
+          pytest -q
+
+      - name: ShellCheck
+        run: shellcheck scripts/smoke_test.sh
+
+      - name: Prometheus config and alert-rule tests
+        run: |
+          promtool() {
+            docker run --rm -v "$PWD/prometheus:/prom:ro" --entrypoint promtool prom/prometheus:v3.13.7 "$@"
+          }
+          promtool check config /prom/prometheus.yml
+          promtool test rules /prom/tests/alerts_test.yml
+
+      - name: Alertmanager config
+        run: >-
+          docker run --rm -v "$PWD/alertmanager:/am:ro" --entrypoint amtool
+          prom/alertmanager:v0.35.1 check-config /am/alertmanager.yml
+
+      - name: Compose file and dashboard JSON
+        run: |
+          docker compose config -q
+          jq empty grafana/dashboards/*.json
+
+  end-to-end:
+    runs-on: ubuntu-latest
+    needs: validate
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Start the whole lab
+        run: docker compose up -d --build
+
+      - name: Break the API and follow the alert to the pager
+        run: bash scripts/smoke_test.sh
+
+      - name: Container status and logs
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail 80
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
